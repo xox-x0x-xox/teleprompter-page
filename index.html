@@ -1,0 +1,296 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#111111">
+  <title>Teleprompter</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: #111;
+      color: #f5f5f5;
+      font-synthesis: none;
+      text-rendering: optimizeLegibility;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; background: #111; }
+    button, input, textarea { font: inherit; }
+    button {
+      min-height: 44px;
+      padding: 0.65rem 0.9rem;
+      border: 1px solid #555;
+      border-radius: 0.55rem;
+      background: #252525;
+      color: #fff;
+      font-weight: 650;
+      touch-action: manipulation;
+    }
+    button:active { background: #3a3a3a; }
+    button:focus-visible, input:focus-visible, textarea:focus-visible {
+      outline: 3px solid #f05a5a;
+      outline-offset: 2px;
+    }
+    .setup {
+      width: min(100%, 760px);
+      margin: 0 auto;
+      padding: max(1.25rem, env(safe-area-inset-top)) 1rem max(1.5rem, env(safe-area-inset-bottom));
+    }
+    h1 { margin: 0 0 1.25rem; font-size: clamp(1.7rem, 6vw, 2.25rem); }
+    label { display: block; margin-bottom: 0.5rem; font-weight: 650; }
+    textarea {
+      display: block;
+      width: 100%;
+      min-height: 36vh;
+      resize: vertical;
+      padding: 0.85rem;
+      border: 1px solid #555;
+      border-radius: 0.6rem;
+      background: #1c1c1c;
+      color: #fff;
+      line-height: 1.5;
+    }
+    .field { margin-top: 1.2rem; }
+    .range-heading { display: flex; justify-content: space-between; gap: 1rem; align-items: baseline; }
+    output { color: #d0d0d0; font-variant-numeric: tabular-nums; }
+    input[type="range"] { display: block; width: 100%; min-height: 36px; accent-color: #f05a5a; }
+    .check-row { display: flex; align-items: center; gap: 0.7rem; }
+    .check-row label { margin: 0; }
+    input[type="checkbox"] { width: 1.25rem; height: 1.25rem; accent-color: #f05a5a; }
+    .start-button { width: 100%; margin-top: 1.5rem; background: #f05a5a; border-color: #f05a5a; color: #111; }
+
+    .stage {
+      position: fixed;
+      inset: 0;
+      z-index: 2;
+      overflow: hidden;
+      background: #000;
+    }
+    .stage[hidden] { display: none; }
+    .reading-line {
+      position: absolute;
+      z-index: 1;
+      top: 45%;
+      right: 0;
+      left: 0;
+      height: 2px;
+      background: #f04444;
+      pointer-events: none;
+    }
+    .script-window { position: absolute; inset: 0 0 0.5rem; overflow: hidden; }
+    .script-text {
+      position: absolute;
+      top: 45%;
+      left: 0;
+      width: 100%;
+      padding: 0 7vw 55vh;
+      color: #fff;
+      font-weight: 750;
+      line-height: 1.25;
+      text-align: center;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      will-change: transform;
+    }
+    .script-text.mirrored { transform-origin: center; }
+    .stage-controls {
+      position: absolute;
+      z-index: 2;
+      right: 0;
+      bottom: 0;
+      left: 0;
+      display: grid;
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+      gap: 1rem;
+      padding: 0.55rem 0.65rem max(0.55rem, env(safe-area-inset-bottom));
+      background: linear-gradient(transparent, #090909 22%);
+    }
+    .stage-controls button { min-height: 68px; min-width: 28%; padding: 0.85rem 1rem; font-size: 1.25rem; }
+    #pause-button { background: #f9a825; border-color: #f9a825; color: #1a1a1a; }
+    #slower-button { background: #1565c0; border-color: #1565c0; color: #fff; }
+    #faster-button { background: #2e7d32; border-color: #2e7d32; color: #fff; }
+    #restart-button { background: #6a1b9a; border-color: #6a1b9a; color: #fff; }
+    #back-button { background: #c62828; border-color: #c62828; color: #fff; }
+    #pause-button:active, #slower-button:active, #faster-button:active, #restart-button:active, #back-button:active { filter: brightness(0.8); }
+    .speed-readout { grid-row: 1; grid-column: 1 / -1; align-self: center; text-align: center; color: #eee; font-size: 1.1rem; font-variant-numeric: tabular-nums; }
+    #slower-button { grid-row: 2; grid-column: 1 / 3; }
+    #pause-button { grid-row: 2; grid-column: 3 / 5; }
+    #faster-button { grid-row: 2; grid-column: 5 / 7; }
+    #restart-button { grid-row: 3; grid-column: 1 / 4; }
+    #back-button { grid-row: 3; grid-column: 4 / 7; }
+    @media (max-width: 420px) {
+      .stage-controls { gap: 1rem; padding-right: 0.4rem; padding-left: 0.4rem; }
+    }
+  </style>
+</head>
+<body>
+  <main class="setup" id="setup">
+    <h1>Teleprompter</h1>
+    <label for="script-input">Script</label>
+    <textarea id="script-input" placeholder="Paste or write your script here" spellcheck="true"></textarea>
+
+    <div class="field">
+      <div class="range-heading"><label for="setup-speed">Speed</label><output id="setup-speed-value" for="setup-speed">3</output></div>
+      <input id="setup-speed" type="range" min="1" max="20" step="1" value="3">
+    </div>
+    <div class="field">
+      <div class="range-heading"><label for="text-size">Text size</label><output id="text-size-value" for="text-size">44 px</output></div>
+      <input id="text-size" type="range" min="24" max="96" step="1" value="44">
+    </div>
+    <div class="field check-row">
+      <input id="mirror-text" type="checkbox">
+      <label for="mirror-text">Mirror text</label>
+    </div>
+    <button class="start-button" id="start-button" type="button">Start</button>
+  </main>
+
+  <section class="stage" id="stage" aria-label="Teleprompter stage" hidden>
+    <div class="script-window" aria-live="off">
+      <div class="script-text" id="script-text"></div>
+    </div>
+    <div class="reading-line" aria-hidden="true"></div>
+    <nav class="stage-controls" aria-label="Teleprompter controls">
+      <button id="slower-button" type="button">Slower</button>
+      <button id="pause-button" type="button">Pause</button>
+      <button id="faster-button" type="button">Faster</button>
+      <span class="speed-readout" id="stage-speed" aria-live="polite">Speed 3</span>
+      <button id="restart-button" type="button">Restart</button>
+      <button id="back-button" type="button">Back</button>
+    </nav>
+  </section>
+
+  <script>
+    (() => {
+      const storageKey = "teleprompter-script";
+      const setup = document.getElementById("setup");
+      const stage = document.getElementById("stage");
+      const scriptInput = document.getElementById("script-input");
+      const speedInput = document.getElementById("setup-speed");
+      const textSizeInput = document.getElementById("text-size");
+      const mirrorInput = document.getElementById("mirror-text");
+      const stageText = document.getElementById("script-text");
+      const pauseButton = document.getElementById("pause-button");
+      const stageSpeed = document.getElementById("stage-speed");
+      let speed = 3;
+      let offset = 0;
+      let lastFrame = null;
+      let animationFrame = 0;
+      let paused = false;
+      let wakeLock = null;
+
+      try { scriptInput.value = localStorage.getItem(storageKey) || ""; } catch (_) { /* Storage may be disabled. */ }
+      scriptInput.addEventListener("input", () => {
+        try { localStorage.setItem(storageKey, scriptInput.value); } catch (_) { /* Keep the script available for this visit. */ }
+      });
+
+      speedInput.addEventListener("input", () => {
+        document.getElementById("setup-speed-value").value = speedInput.value;
+      });
+      textSizeInput.addEventListener("input", () => {
+        document.getElementById("text-size-value").value = `${textSizeInput.value} px`;
+      });
+
+      function updateSpeedReadout() {
+        stageSpeed.textContent = `Speed ${speed}`;
+      }
+
+      function applyPosition() {
+        stageText.style.transform = `${mirrorInput.checked ? "scaleX(-1) " : ""}translateY(${-offset}px)`;
+      }
+
+      function stopAnimation() {
+        if (animationFrame) cancelAnimationFrame(animationFrame);
+        animationFrame = 0;
+        lastFrame = null;
+      }
+
+      function frame(timestamp) {
+        if (!stage.hidden && !paused) {
+          if (lastFrame !== null) offset += (timestamp - lastFrame) * speed * 12 / 1000;
+          lastFrame = timestamp;
+          const textHeight = stageText.getBoundingClientRect().height;
+          const trailingSpace = parseFloat(getComputedStyle(stageText).paddingBottom) || 0;
+          const scrollLimit = Math.max(0, textHeight - trailingSpace);
+          offset = Math.min(offset, scrollLimit);
+          applyPosition();
+          if (offset < scrollLimit) animationFrame = requestAnimationFrame(frame);
+          else { animationFrame = 0; lastFrame = null; paused = true; pauseButton.textContent = "Resume"; }
+        }
+      }
+
+      function startAnimation() {
+        stopAnimation();
+        paused = false;
+        pauseButton.textContent = "Pause";
+        lastFrame = null;
+        animationFrame = requestAnimationFrame(frame);
+      }
+
+      async function requestWakeLock() {
+        try {
+          if ("wakeLock" in navigator) wakeLock = await navigator.wakeLock.request("screen");
+        } catch (_) { wakeLock = null; }
+      }
+
+      async function releaseWakeLock() {
+        try { if (wakeLock) await wakeLock.release(); } catch (_) { /* The lock may already be released. */ }
+        wakeLock = null;
+      }
+
+      document.getElementById("start-button").addEventListener("click", async () => {
+        if (!scriptInput.value.trim()) {
+          scriptInput.focus();
+          return;
+        }
+        speed = Number(speedInput.value);
+        stageText.textContent = scriptInput.value;
+        stageText.style.fontSize = `${textSizeInput.value}px`;
+        stageText.classList.toggle("mirrored", mirrorInput.checked);
+        offset = 0;
+        setup.hidden = true;
+        stage.hidden = false;
+        updateSpeedReadout();
+        applyPosition();
+        await requestWakeLock();
+        startAnimation();
+      });
+
+      pauseButton.addEventListener("click", () => {
+        if (paused) startAnimation();
+        else {
+          paused = true;
+          stopAnimation();
+          pauseButton.textContent = "Resume";
+        }
+      });
+      document.getElementById("slower-button").addEventListener("click", () => {
+        speed = Math.max(1, speed - 1);
+        updateSpeedReadout();
+      });
+      document.getElementById("faster-button").addEventListener("click", () => {
+        speed = Math.min(30, speed + 1);
+        updateSpeedReadout();
+      });
+      document.getElementById("restart-button").addEventListener("click", () => {
+        offset = 0;
+        applyPosition();
+        startAnimation();
+      });
+      document.getElementById("back-button").addEventListener("click", async () => {
+        stopAnimation();
+        await releaseWakeLock();
+        stage.hidden = true;
+        setup.hidden = false;
+      });
+
+      document.addEventListener("keydown", (event) => {
+        if (event.code === "Space" && !stage.hidden && !event.repeat && !event.target.closest("button")) {
+          event.preventDefault();
+          pauseButton.click();
+        }
+      });
+    })();
+  </script>
+</body>
+</html>
